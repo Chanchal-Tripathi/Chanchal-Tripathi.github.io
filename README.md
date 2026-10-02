@@ -1,8 +1,8 @@
-# Chanchal Tripathi — Quality Engineering Portfolio
+# Chanchal Tripathi — Quality Engineering Lead
 
-Personal portfolio for Chanchal Tripathi, Senior Quality Engineer with 11 years of experience in automation and quality engineering.
+Chanchal Tripathi, Senior Quality Engineer with 11 years of experience in automation and quality engineering.
 
-## Portfolio highlights
+## highlights
 
 - UI and API automation with Playwright, TypeScript, Selenium and Java
 - CI/CD quality engineering and release governance
