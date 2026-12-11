@@ -2,6 +2,8 @@
 
 A small Java library that records test-created data and shows which records may need cleanup.
 
+Created by [Chanchal Tripathi](https://github.com/Chanchal-Tripathi). Reports include this credit in the footer.
+
 ## Run the TestNG demo
 
 Install JDK 17 or newer and Maven. Open a terminal in this folder.
