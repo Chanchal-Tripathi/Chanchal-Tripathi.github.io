@@ -5,6 +5,15 @@
     <groupId>com.github.chanchaltripathi</groupId>
     <artifactId>test-data-receipt</artifactId>
     <version>0.1.0-SNAPSHOT</version>
+    <name>Test Data Receipt</name>
+    <url>https://github.com/Chanchal-Tripathi/Chanchal-Tripathi.github.io/tree/main/test-data-receipt</url>
+    <developers>
+        <developer>
+            <id>Chanchal-Tripathi</id>
+            <name>Chanchal Tripathi</name>
+            <url>https://github.com/Chanchal-Tripathi</url>
+        </developer>
+    </developers>
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
