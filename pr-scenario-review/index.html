@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR Scenario Review</title>
+<style>
+:root{color-scheme:light;--ink:#172b27;--muted:#526961;--line:#d9e5de;--green:#14644e}
+*{box-sizing:border-box}
+body{margin:0;background:#f3f7f4;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:48px 24px 64px}
+header{margin-bottom:26px;border-bottom:1px solid var(--line);padding-bottom:22px}
+h1{font-size:clamp(2rem,5vw,3.4rem);margin:0;letter-spacing:-.05em}
+p{margin:6px 0 0;color:var(--muted)}
+form,.scenario{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px}
+.inputs{display:grid;gap:18px;grid-template-columns:1fr 1fr}
+label{display:block;font-weight:700;margin-bottom:8px}
+textarea{width:100%;min-height:235px;padding:12px;border:1px solid #a9bdb4;border-radius:8px;background:#f8fbf9;color:var(--ink);resize:vertical}
+#diff,pre{font:13px/1.6 ui-monospace,monospace}
+#criteria{font:inherit}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}
+button{font:inherit;font-weight:650;padding:9px 14px;border-radius:8px;border:1px solid var(--green);cursor:pointer}
+button[type=submit]{background:var(--green);color:white}
+button[type=button]{background:white;color:var(--green)}
+button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #31836f;outline-offset:2px}
+#status{margin:14px 0}
+.scenario{margin:12px 0}
+h2,h3{margin:0}
+summary{color:var(--green);cursor:pointer;overflow-wrap:anywhere;margin-top:8px}
+pre{background:#eef5f0;padding:10px;overflow:auto;border-radius:6px;margin-bottom:0}
+@media(max-width:680px){main{padding:28px 14px}.inputs{grid-template-columns:1fr}textarea{min-height:165px}}
+</style>
+<main>
+<header><h1>PR Scenario Review</h1><p>Turn a pull request diff and acceptance criteria into a focused test checklist.</p></header>
+<form id="review">
+<div class="inputs">
+<div><label for="diff">Pull request diff</label><textarea id="diff" required spellcheck="false" placeholder="Paste a unified diff with file headers and @@ hunk markers."></textarea></div>
+<div><label for="criteria">Acceptance criteria</label><textarea id="criteria" required placeholder="Enter one business rule per line."></textarea></div>
+</div>
+<div class="actions"><button type="submit">Generate scenarios</button><button id="example" type="button">Try billing example</button></div>
+<p>Runs locally in your browser. Suggestions use keyword matching, so confirm the links during review.</p>
+</form>
+<p id="status" role="status"></p>
+<section id="results" aria-label="Suggested test scenarios"></section>
+</main>
+<script>
+"use strict";
+
+const sampleDiff = `diff --git a/src/BillingPolicy.java b/src/BillingPolicy.java
+--- a/src/BillingPolicy.java
++++ b/src/BillingPolicy.java
+@@ -18,3 +18,4 @@
+ boolean shouldBill(Account account, LocalDate today) {
+-    return !account.isTerminated();
++    return !account.isTerminated()
++        || account.effectiveDate().isAfter(today);
+ }`;
+const sampleCriteria = `A terminated account with a future effective date remains billable.
+Billing stops on the effective date for a terminated account.`;
+
+function changedLines(diff) {
+  const lines = [];
+  let oldFile, newFile, oldLine, newLine, oldRemaining, newRemaining;
+  const filePath = (header) => header.slice(4).split("\t")[0].replace(/^[ab]\//, "");
+
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith("diff --git ")) {
+      oldFile = newFile = oldLine = newLine = undefined;
+      continue;
+    }
+    if (oldLine === undefined && line.startsWith("--- ")) oldFile = filePath(line);
+    if (newLine === undefined && line.startsWith("+++ ")) newFile = filePath(line);
+    const coordinates = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (coordinates) {
+      oldLine = Number(coordinates[1]);
+      oldRemaining = Number(coordinates[2] ?? 1);
+      newLine = Number(coordinates[3]);
+      newRemaining = Number(coordinates[4] ?? 1);
+      continue;
+    }
+    if (newLine === undefined) continue;
+    const marker = line[0];
+    if (marker === " " || marker === "-") { oldLine++; oldRemaining--; }
+    if (marker === " " || marker === "+") { newLine++; newRemaining--; }
+    if (marker === "-" && oldFile) lines.push({file:oldFile, number:oldLine - 1, marker, line});
+    if (marker === "+" && newFile) lines.push({file:newFile, number:newLine - 1, marker, line});
+    if (oldRemaining === 0 && newRemaining === 0) oldLine = newLine = undefined;
+  }
+  return lines;
+}
+
+const commonWords = new Set("the and for with from when should must does will this that remain into only than return true false".split(" "));
+
+function keywords(value) {
+  return new Set((value.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().match(/[a-z0-9]{3,}/g) || [])
+    .map(word => word.replace(/(?:ing|ed|s)$/, ""))
+    .filter(word => word.length > 2 && !commonWords.has(word)));
+}
+
+function suggest(lines, criteria) {
+  return criteria.map(rule => {
+    const words = keywords(rule);
+    const matches = lines.map(change => ({
+      ...change,
+      score: [...keywords(change.file + " " + change.line)].filter(word => words.has(word)).length
+    })).filter(change => change.score > 0)
+      .sort((a,b) => b.score - a.score || Number(b.marker === "+") - Number(a.marker === "+"))
+      .slice(0,2);
+    return {rule, matches, dateBoundary: /\beffective date\b/i.test(rule)};
+  });
+}
+
+const diffInput = document.querySelector("#diff");
+const criteriaInput = document.querySelector("#criteria");
+const results = document.querySelector("#results");
+const status = document.querySelector("#status");
+
+function add(parent, tag, content) {
+  const element = document.createElement(tag);
+  element.textContent = content;
+  parent.append(element);
+  return element;
+}
+
+function renderScenario({rule, matches, dateBoundary}) {
+  const card = add(results, "article", "");
+  card.className = "scenario";
+  add(card, "h3", dateBoundary ? "Verify the effective-date rule" : "Verify the acceptance criterion");
+  add(card, "p", "Expected behavior to check: " + rule);
+  if (dateBoundary) add(card, "p", "Test on the day before, on, and after the effective date. Confirm the expected result for each day against the acceptance criteria.");
+  if (!matches.length) add(card, "p", "No changed lines matched this criterion. Confirm whether the behavior is covered elsewhere in the diff.");
+  for (const change of matches) {
+    const details = add(card, "details", "");
+    add(details, "summary", change.file + ":" + change.number + (change.marker === "+" ? " · added" : " · removed"));
+    add(details, "pre", change.line);
+  }
+}
+
+document.querySelector("#review").addEventListener("submit", event => {
+  event.preventDefault();
+  results.replaceChildren();
+  const lines = changedLines(diffInput.value);
+  const criteria = [...new Set(criteriaInput.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
+  if (!lines.length || !criteria.length) {
+    status.textContent = "Paste a unified diff with changed lines and enter at least one acceptance criterion.";
+    return;
+  }
+  const scenarios = suggest(lines, criteria.slice(0,6));
+  status.textContent = scenarios.length + " scenario" + (scenarios.length === 1 ? "" : "s") +
+    " to verify" + (criteria.length > 6 ? " · showing the first six criteria" : "");
+  for (const scenario of scenarios) renderScenario(scenario);
+});
+
+document.querySelector("#example").addEventListener("click", () => {
+  diffInput.value = sampleDiff;
+  criteriaInput.value = sampleCriteria;
+  document.querySelector("#review").requestSubmit();
+});
+</script>
+</html>
